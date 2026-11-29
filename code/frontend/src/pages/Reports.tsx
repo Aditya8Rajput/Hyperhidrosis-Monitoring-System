@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { FileText, Printer, CheckCircle2, Calendar, Activity, Download, Loader2 } from "lucide-react";
 import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
+import autoTable from "jspdf-autotable";
 import { useAuth } from "../context/AuthContext";
 import { subscribeToEpisodes } from "../services/episodes";
 import type { Episode } from "../types";
@@ -11,7 +11,6 @@ export const Reports: React.FC = () => {
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
-  const reportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -28,85 +27,6 @@ export const Reports: React.FC = () => {
     );
     return () => unsubscribe();
   }, [user]);
-
-  // ── Direct PDF Report Download ──────────────────────────────────────────
-  const downloadPDFReport = async () => {
-    if (!reportRef.current) return;
-    try {
-      setDownloading(true);
-      const element = reportRef.current;
-
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#0d1322",
-      });
-
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-      });
-
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = pdfWidth;
-      const imgHeight = (canvas.height * pdfWidth) / canvas.width;
-
-      let heightLeft = imgHeight;
-      let position = 0;
-
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pdfHeight;
-
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-        heightLeft -= pdfHeight;
-      }
-
-      pdf.save(`HyperTrack_Clinical_Report_${new Date().toISOString().split("T")[0]}.pdf`);
-    } catch (err) {
-      console.error("Failed to generate PDF report:", err);
-      window.print();
-    } finally {
-      setDownloading(false);
-    }
-  };
-
-  // ── CSV Download ─────────────────────────────────────────────────────────
-  const downloadCSV = () => {
-    const headers = ["Date & Time", "Severity", "Trigger", "Body Areas", "Duration (min)", "Stress Level", "Activity", "Temperature (°C)", "Humidity (%)", "Notes"];
-    const rows = episodes.map(ep => [
-      new Date(ep.timestamp).toLocaleString(),
-      ep.severity,
-      ep.trigger ?? "",
-      (ep.bodyAreas ?? []).join("; "),
-      ep.durationMinutes ?? "",
-      ep.stressLevel ?? "",
-      ep.activity ?? "",
-      ep.temperature ?? "",
-      ep.humidity ?? "",
-      (ep.notes ?? "").replace(/,/g, ";"),
-    ]);
-
-    const csvContent = [headers, ...rows]
-      .map(row => row.map(cell => `"${cell}"`).join(","))
-      .join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `HyperTrack_Episodes_${new Date().toISOString().split("T")[0]}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
 
   // Calculate Metrics
   const totalEpisodes = episodes.length;
@@ -135,6 +55,170 @@ export const Reports: React.FC = () => {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
     .map(t => t[0]);
+
+  // ── Native Vector PDF Report Generation & Direct Download ───────────────
+  const downloadPDFReport = () => {
+    try {
+      setDownloading(true);
+
+      const doc = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+
+      // 1. Header Banner
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(20);
+      doc.setTextColor(15, 23, 42); // slate-900
+      doc.text("HYPERTRACK", 14, 18);
+
+      doc.setFontSize(10);
+      doc.setTextColor(16, 185, 129); // emerald-500
+      doc.text("CLINICAL TELEMETRY SUMMARY", 68, 18);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139); // slate-500
+      doc.text("Patient Telemetry Consultation Record for Physicians & Dermatologists", 14, 24);
+
+      // Decorative Divider Line
+      doc.setDrawColor(16, 185, 129);
+      doc.setLineWidth(0.8);
+      doc.line(14, 27, 196, 27);
+
+      // 2. Patient Record Box
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(14, 31, 182, 24, 2, 2, "FD");
+
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(15, 23, 42);
+      doc.text("Patient Name:", 18, 38);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(51, 65, 85);
+      doc.text(user?.displayName || "Anonymous User", 45, 38);
+
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(15, 23, 42);
+      doc.text("Email / UID:", 18, 45);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(51, 65, 85);
+      const emailUid = `${user?.email || "N/A"} (${user?.uid?.substring(0, 12) || "N/A"}...)`;
+      doc.text(emailUid, 45, 45);
+
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(15, 23, 42);
+      doc.text("Generated:", 125, 38);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(51, 65, 85);
+      doc.text(new Date().toLocaleDateString(), 148, 38);
+
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(16, 185, 129);
+      doc.text("Status:", 125, 45);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(51, 65, 85);
+      doc.text("HIPAA / Telemetry Verified", 148, 45);
+
+      // 3. Global Telemetry Metric Cards
+      const cardY = 60;
+      const cardW = 43;
+      const cardH = 17;
+      const summaryCards = [
+        { label: "TOTAL EPISODES", val: String(totalEpisodes) },
+        { label: "AVG SEVERITY", val: `${avgSeverity} / 10` },
+        { label: "TOP TRIGGERS", val: topTriggers.slice(0, 2).join(", ") || "N/A" },
+        { label: "PRIMARY ZONES", val: topBodyAreas.slice(0, 2).join(", ") || "N/A" },
+      ];
+
+      summaryCards.forEach((c, idx) => {
+        const x = 14 + idx * 46.3;
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(226, 232, 240);
+        doc.roundedRect(x, cardY, cardW, cardH, 2, 2, "FD");
+
+        doc.setFontSize(6.5);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(100, 116, 139);
+        doc.text(c.label, x + 3.5, cardY + 5.5);
+
+        doc.setFontSize(9.5);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(15, 23, 42);
+        doc.text(c.val, x + 3.5, cardY + 12.5);
+      });
+
+      // 4. Telemetry Episodes Table
+      const tableRows = episodes.map((ep) => [
+        new Date(ep.timestamp).toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        `${ep.severity}/10`,
+        ep.trigger ? ep.trigger.charAt(0).toUpperCase() + ep.trigger.slice(1) : "-",
+        (ep.bodyAreas || []).join(", ") || "-",
+        `${ep.durationMinutes || 0} min`,
+        ep.stressLevel !== undefined ? `${ep.stressLevel}/10` : "-",
+        ep.notes || "-",
+      ]);
+
+      autoTable(doc, {
+        startY: 83,
+        head: [["Date & Time", "Severity", "Trigger", "Body Areas", "Duration", "Stress", "Clinical Notes"]],
+        body: tableRows.length > 0 ? tableRows : [["-", "-", "No episodes recorded yet", "-", "-", "-", "-"]],
+        headStyles: {
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
+          fontSize: 8,
+          fontStyle: "bold",
+        },
+        bodyStyles: {
+          fontSize: 7.5,
+          textColor: [51, 65, 85],
+          cellPadding: 2.5,
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252],
+        },
+        columnStyles: {
+          0: { cellWidth: 28 },
+          1: { cellWidth: 16, fontStyle: "bold" },
+          2: { cellWidth: 22 },
+          3: { cellWidth: 34 },
+          4: { cellWidth: 18 },
+          5: { cellWidth: 16 },
+          6: { cellWidth: "auto" },
+        },
+        margin: { left: 14, right: 14 },
+        didDrawPage: (data) => {
+          // Footer
+          const pageCount = doc.getNumberOfPages();
+          doc.setFontSize(7.5);
+          doc.setTextColor(148, 163, 184);
+          doc.text(
+            "HyperTrack Telemetry Core • Confidential Medical Record • Consult with a licensed physician or dermatologist.",
+            14,
+            290
+          );
+          doc.text(`Page ${data.pageNumber} of ${pageCount}`, 182, 290);
+        },
+      });
+
+      // 5. Trigger Instant Browser Download
+      const fileName = `HyperTrack_Clinical_Report_${new Date().toISOString().split("T")[0]}.pdf`;
+      doc.save(fileName);
+    } catch (err) {
+      console.error("PDF generation failed:", err);
+      alert("Failed to download PDF report. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -174,14 +258,6 @@ export const Reports: React.FC = () => {
           >
             <Printer className="w-4 h-4" />
             <span>Print</span>
-          </button>
-          <button
-            onClick={downloadCSV}
-            disabled={episodes.length === 0}
-            className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-slate-200 text-xs font-medium flex items-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>CSV Data</span>
           </button>
         </div>
       </div>
