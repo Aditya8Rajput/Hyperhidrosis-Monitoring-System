@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { FileText, Printer, CheckCircle2, Calendar, Activity } from "lucide-react";
+import React, { useEffect, useState, useRef } from "react";
+import { FileText, Printer, CheckCircle2, Calendar, Activity, Download, Loader2 } from "lucide-react";
+import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
 import { useAuth } from "../context/AuthContext";
 import { subscribeToEpisodes } from "../services/episodes";
 import type { Episode } from "../types";
@@ -8,6 +10,8 @@ export const Reports: React.FC = () => {
   const { user } = useAuth();
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const reportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -24,6 +28,85 @@ export const Reports: React.FC = () => {
     );
     return () => unsubscribe();
   }, [user]);
+
+  // ── Direct PDF Report Download ──────────────────────────────────────────
+  const downloadPDFReport = async () => {
+    if (!reportRef.current) return;
+    try {
+      setDownloading(true);
+      const element = reportRef.current;
+
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: "#0d1322",
+      });
+
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pdfWidth;
+      const imgHeight = (canvas.height * pdfWidth) / canvas.width;
+
+      let heightLeft = imgHeight;
+      let position = 0;
+
+      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pdfHeight;
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+        heightLeft -= pdfHeight;
+      }
+
+      pdf.save(`HyperTrack_Clinical_Report_${new Date().toISOString().split("T")[0]}.pdf`);
+    } catch (err) {
+      console.error("Failed to generate PDF report:", err);
+      window.print();
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  // ── CSV Download ─────────────────────────────────────────────────────────
+  const downloadCSV = () => {
+    const headers = ["Date & Time", "Severity", "Trigger", "Body Areas", "Duration (min)", "Stress Level", "Activity", "Temperature (°C)", "Humidity (%)", "Notes"];
+    const rows = episodes.map(ep => [
+      new Date(ep.timestamp).toLocaleString(),
+      ep.severity,
+      ep.trigger ?? "",
+      (ep.bodyAreas ?? []).join("; "),
+      ep.durationMinutes ?? "",
+      ep.stressLevel ?? "",
+      ep.activity ?? "",
+      ep.temperature ?? "",
+      ep.humidity ?? "",
+      (ep.notes ?? "").replace(/,/g, ";"),
+    ]);
+
+    const csvContent = [headers, ...rows]
+      .map(row => row.map(cell => `"${cell}"`).join(","))
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `HyperTrack_Episodes_${new Date().toISOString().split("T")[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   // Calculate Metrics
   const totalEpisodes = episodes.length;
@@ -67,18 +150,48 @@ export const Reports: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => window.print()}
-          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 transition"
-        >
-          <Printer className="w-4 h-4" />
-          <span>Print / Export PDF</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={downloadPDFReport}
+            disabled={episodes.length === 0 || downloading}
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {downloading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+                <span>Generating Report...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 text-slate-950" />
+                <span>Download Report (PDF)</span>
+              </>
+            )}
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print</span>
+          </button>
+          <button
+            onClick={downloadCSV}
+            disabled={episodes.length === 0}
+            className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-slate-200 text-xs font-medium flex items-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>CSV Data</span>
+          </button>
+        </div>
       </div>
 
       {/* Report Container */}
       {/* The `print:text-black print:bg-white` classes ensure the PDF looks like a clean medical report */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-xl p-6 sm:p-8 space-y-8 shadow-xl print:shadow-none print:border-none print:bg-white print:text-black">
+      <div 
+        ref={reportRef}
+        className="rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-xl p-6 sm:p-8 space-y-8 shadow-xl print:shadow-none print:border-none print:bg-white print:text-black"
+      >
         
         {/* Report Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-800 print:border-slate-300 gap-4">

@@ -52,7 +52,7 @@ export const Layout: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-40 h-16 border-b border-slate-800/80 bg-[#0c101c]/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 h-16 border-b border-slate-800/80 bg-[#0c101c]/80 backdrop-blur-xl print:hidden">
         <div className="h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between">
           {/* Left: Brand + Hamburger */}
           <div className="flex items-center gap-4">
@@ -166,9 +166,9 @@ export const Layout: React.FC = () => {
       </header>
 
       {/* App Body (Sidebar + Content) */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden print:overflow-visible">
         {/* Desktop Fixed Sidebar */}
-        <aside className="hidden lg:flex w-64 flex-col shrink-0 border-r border-slate-800/80 bg-[#090d18]/70 backdrop-blur-xl p-4 justify-between">
+        <aside className="hidden lg:flex w-64 flex-col shrink-0 border-r border-slate-800/80 bg-[#090d18]/70 backdrop-blur-xl p-4 justify-between print:hidden">
           <div className="space-y-6">
             <div className="px-3 pt-2">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -296,23 +296,23 @@ export const Layout: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto bg-gradient-to-b from-[#070a12] via-[#090d18] to-[#070a12] p-4 sm:p-6 lg:p-8">
-          <div className="max-w-6xl mx-auto w-full pb-16">
+        <main className="flex-1 overflow-y-auto print:overflow-visible bg-gradient-to-b from-[#070a12] via-[#090d18] to-[#070a12] p-4 sm:p-6 lg:p-8 print:p-0">
+          <div className="max-w-6xl mx-auto w-full pb-16 print:pb-0">
             <Outlet />
           </div>
         </main>
       </div>
 
-      {/* Mobile Sticky Bottom Bar */}
-      <nav className="lg:hidden sticky bottom-0 z-30 border-t border-slate-800/80 bg-[#0a0e1a]/95 backdrop-blur-xl px-2 py-2 flex justify-around">
-        {navItems.slice(0, 4).map((item) => {
+      {/* Mobile Sticky Bottom Bar — only AI Insights & Reports */}
+      <nav className="lg:hidden sticky bottom-0 z-30 border-t border-slate-800/80 bg-[#0a0e1a]/95 backdrop-blur-xl px-2 py-2 flex justify-around print:hidden">
+        {navItems.filter(item => ["/insights", "/reports"].includes(item.path)).map((item) => {
           const isActive = location.pathname === item.path;
           const Icon = item.icon;
           return (
             <Link
               key={item.path}
               to={item.path}
-              className={`flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg text-[10px] font-medium transition ${
+              className={`flex flex-col items-center gap-1 px-6 py-1.5 rounded-lg text-[10px] font-medium transition ${
                 isActive ? "text-emerald-400 bg-emerald-500/10" : "text-slate-400 hover:text-slate-200"
               }`}
             >

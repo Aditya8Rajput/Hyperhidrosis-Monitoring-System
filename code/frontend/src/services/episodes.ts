@@ -107,13 +107,24 @@ export const subscribeToEpisodes = (
 };
 
 /**
+ * Remove undefined values from an object so Firestore doesn't reject them.
+ * Firestore accepts null but NOT undefined.
+ */
+function sanitizeForFirestore(obj: Record<string, any>): Record<string, any> {
+  return Object.fromEntries(
+    Object.entries(obj).map(([k, v]) => [k, v === undefined ? null : v])
+  );
+}
+
+/**
  * Add a new episode log to Firestore
  */
 export const logEpisode = async (
   episodeData: Omit<Episode, "id">
 ) => {
+  const sanitized = sanitizeForFirestore(episodeData as Record<string, any>);
   const docRef = await addDoc(collection(db, "episodes"), {
-    ...episodeData,
+    ...sanitized,
     createdAt: serverTimestamp(),
   });
   console.log("Saved episode ID:", docRef.id);
