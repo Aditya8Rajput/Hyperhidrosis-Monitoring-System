@@ -36,7 +36,9 @@ export const Reports: React.FC = () => {
   
   // Top Triggers
   const triggersMap = episodes.reduce((acc, ep) => {
-    acc[ep.trigger] = (acc[ep.trigger] || 0) + 1;
+    if (ep.trigger) {
+      acc[ep.trigger] = (acc[ep.trigger] || 0) + 1;
+    }
     return acc;
   }, {} as Record<string, number>);
   const topTriggers = Object.entries(triggersMap)
@@ -46,7 +48,7 @@ export const Reports: React.FC = () => {
 
   // Top Body Areas
   const bodyAreasMap = episodes.reduce((acc, ep) => {
-    ep.bodyAreas.forEach(area => {
+    (ep.bodyAreas || []).forEach(area => {
       acc[area] = (acc[area] || 0) + 1;
     });
     return acc;
@@ -162,8 +164,8 @@ export const Reports: React.FC = () => {
         `${ep.severity}/10`,
         ep.trigger ? ep.trigger.charAt(0).toUpperCase() + ep.trigger.slice(1) : "-",
         (ep.bodyAreas || []).join(", ") || "-",
-        `${ep.durationMinutes || 0} min`,
-        ep.stressLevel !== undefined ? `${ep.stressLevel}/10` : "-",
+        ep.durationMinutes != null ? `${ep.durationMinutes} min` : "-",
+        ep.stressLevel != null ? `${ep.stressLevel}/10` : "-",
         ep.notes || "-",
       ]);
 
@@ -194,20 +196,22 @@ export const Reports: React.FC = () => {
           5: { cellWidth: 16 },
           6: { cellWidth: "auto" },
         },
-        margin: { left: 14, right: 14 },
-        didDrawPage: (data) => {
-          // Footer
-          const pageCount = doc.getNumberOfPages();
-          doc.setFontSize(7.5);
-          doc.setTextColor(148, 163, 184);
-          doc.text(
-            "HyperTrack Telemetry Core • Confidential Medical Record • Consult with a licensed physician or dermatologist.",
-            14,
-            290
-          );
-          doc.text(`Page ${data.pageNumber} of ${pageCount}`, 182, 290);
-        },
+        margin: { left: 14, right: 14, bottom: 20 },
       });
+
+      // Draw accurate page footers across all pages
+      const totalPages = doc.getNumberOfPages();
+      for (let i = 1; i <= totalPages; i++) {
+        doc.setPage(i);
+        doc.setFontSize(7.5);
+        doc.setTextColor(148, 163, 184);
+        doc.text(
+          "HyperTrack Telemetry Core | Confidential Medical Record | Consult with a licensed physician or dermatologist.",
+          14,
+          290
+        );
+        doc.text(`Page ${i} of ${totalPages}`, 182, 290);
+      }
 
       // 5. Trigger Instant Browser Download
       const fileName = `HyperTrack_Clinical_Report_${new Date().toISOString().split("T")[0]}.pdf`;
@@ -264,10 +268,7 @@ export const Reports: React.FC = () => {
 
       {/* Report Container */}
       {/* The `print:text-black print:bg-white` classes ensure the PDF looks like a clean medical report */}
-      <div 
-        ref={reportRef}
-        className="rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-xl p-6 sm:p-8 space-y-8 shadow-xl print:shadow-none print:border-none print:bg-white print:text-black"
-      >
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-xl p-6 sm:p-8 space-y-8 shadow-xl print:shadow-none print:border-none print:bg-white print:text-black">
         
         {/* Report Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-800 print:border-slate-300 gap-4">
@@ -360,9 +361,9 @@ export const Reports: React.FC = () => {
                           {ep.severity}/10
                         </span>
                       </td>
-                      <td className="px-4 py-3 capitalize">{ep.trigger}</td>
-                      <td className="px-4 py-3 truncate max-w-[150px]">{ep.bodyAreas.join(", ")}</td>
-                      <td className="px-4 py-3">{ep.durationMinutes} min</td>
+                      <td className="px-4 py-3 capitalize">{ep.trigger || "-"}</td>
+                      <td className="px-4 py-3 truncate max-w-[150px]">{(ep.bodyAreas || []).join(", ") || "-"}</td>
+                      <td className="px-4 py-3">{ep.durationMinutes ?? 0} min</td>
                       <td className="px-4 py-3 truncate max-w-[200px] text-xs text-slate-400 print:text-slate-600">{ep.notes || "-"}</td>
                     </tr>
                   ))
@@ -372,7 +373,7 @@ export const Reports: React.FC = () => {
           </div>
           {episodes.length > 20 && (
             <p className="text-xs text-slate-500 mt-3 text-center print:text-slate-400">
-              * Showing most recent 20 episodes. Export raw data for full history.
+              * Showing most recent 20 episodes. Download the PDF Report for your full history.
             </p>
           )}
         </div>
