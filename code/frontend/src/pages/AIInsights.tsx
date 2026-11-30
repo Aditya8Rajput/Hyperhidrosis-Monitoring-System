@@ -4,6 +4,61 @@ import { subscribeToEpisodes } from "../services/episodes";
 import type { Episode } from "../types";
 import { useAuth } from "../context/AuthContext";
 
+const CONFIGURED_API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
+
+/**
+ * Send a JSON POST request to the AI backend.
+ * Uses VITE_API_URL when configured, relative /api on Vite dev (5173),
+ * and falls back directly to http://localhost:8000 if /api returns 404
+ * (e.g. vite preview or a static/hosted build running with a local backend).
+ */
+async function postAIRequest<T>(path: string, body: unknown, logTag: string): Promise<T> {
+  const candidates = CONFIGURED_API_URL
+    ? [`${CONFIGURED_API_URL}${path}`]
+    : window.location.port === "5173"
+      ? [path, `http://localhost:8000${path}`]
+      : [`http://localhost:8000${path}`];
+
+  let lastError: Error | null = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const url = candidates[i];
+    const hasFallback = i < candidates.length - 1;
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err: any) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (hasFallback) continue;
+      throw lastError;
+    }
+
+    if (response.status === 404 && hasFallback) {
+      continue;
+    }
+
+    if (!response.ok) {
+      const errData = (await response.json().catch(() => ({}))) as { detail?: string };
+      const fallbackDetail =
+        response.status === 404
+          ? `AI backend endpoint not found (404 at ${url}). Make sure the FastAPI server is running on http://localhost:8000.`
+          : `Server error ${response.status}: ${response.statusText || "Request failed"}`;
+      const errMsg = errData.detail || fallbackDetail;
+      console.error(`[AIInsights] ${logTag} server error:`, response.status, errData);
+      throw new Error(errMsg);
+    }
+
+    return (await response.json()) as T;
+  }
+
+  throw lastError || new Error("Could not reach HyperTrack AI backend.");
+}
+
 export const AIInsights: React.FC = () => {
   const { user } = useAuth();
   const [episodes, setEpisodes] = useState<Episode[]>([]);
@@ -35,22 +90,7 @@ export const AIInsights: React.FC = () => {
       setInsightsLoading(true);
       setInsightsError("");
       try {
-        // Use relative URL — Vite proxy forwards /api → http://localhost:8000
-        const response = await fetch("/api/ai/insights", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(episodes)
-        });
-
-        if (!response.ok) {
-          // Parse the exact server error detail for display
-          const errData = await response.json().catch(() => ({})) as { detail?: string };
-          const errMsg = errData.detail || `Server error ${response.status}: ${response.statusText}`;
-          console.error("[AIInsights] Insights server error:", response.status, errData);
-          throw new Error(errMsg);
-        }
-
-        const data = await response.json();
+        const data = await postAIRequest<any>("/api/ai/insights", episodes, "Insights");
         setInsights(data);
       } catch (err: any) {
         console.error("[AIInsights] fetchInsights exception:", err);
@@ -82,25 +122,14 @@ export const AIInsights: React.FC = () => {
     setChatLoading(true);
 
     try {
-      // Use relative URL — Vite proxy forwards /api → http://localhost:8000
-      const response = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await postAIRequest<{ answer: string }>(
+        "/api/ai/chat",
+        {
           question: msg,
-          episodeHistory: episodes
-        })
-      });
-
-      if (!response.ok) {
-        // Parse the exact server error detail to surface in the chat UI
-        const errData = await response.json().catch(() => ({})) as { detail?: string };
-        const errMsg = errData.detail || `Server error ${response.status}: ${response.statusText}`;
-        console.error("[AIInsights] Chat server error:", response.status, errData);
-        throw new Error(errMsg);
-      }
-
-      const data = await response.json();
+          episodeHistory: episodes,
+        },
+        "Chat"
+      );
       setChatHistory([...newChatHistory, { role: 'ai', content: data.answer }]);
     } catch (err: any) {
       console.error("[AIInsights] Chat exception:", err);

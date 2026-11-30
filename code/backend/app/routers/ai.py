@@ -37,10 +37,10 @@ class ChatResponse(BaseModel):
 
 def generate_with_gemini_fallback(contents: str, config: types.GenerateContentConfig):
     """
-    Attempts generation with gemini-2.5-flash and falls back to gemini-3.6-flash / gemini-3.7-flash
-    if the account or region is redirected by Google to the newer model version.
+    Attempts generation with gemini-3.6-flash first and falls back to
+    gemini-3.7-flash / gemini-2.5-flash if unavailable.
     """
-    models_to_try = ["gemini-2.5-flash", "gemini-3.6-flash", "gemini-3.7-flash"]
+    models_to_try = ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-2.5-flash"]
     last_err = None
     for model_name in models_to_try:
         try:
